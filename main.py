@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from pipeline import clean, load
+from pipeline import clean, load, openfda
 
 TABLES = ("products", "campaigns", "posts", "comments")
 LOG_DIR = Path("logs")
@@ -47,6 +47,7 @@ def run_delivery(folder, db_path="campaigns.db"):
     try:
         load.init_db(conn)
         stats = load.load_all(conn, cleaned)
+        stats["openfda_reactions"] = openfda.enrich_ingredients(conn)
     finally:
         conn.close()
     log_summary(stats)

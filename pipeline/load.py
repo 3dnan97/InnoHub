@@ -32,6 +32,39 @@ def connect(db_path="campaigns.db"):
 def init_db(conn):
     """Create the tables if they do not exist yet."""
     conn.executescript(SCHEMA_FILE.read_text(encoding="utf-8"))
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(openfda_reactions)")}
+    if "product_id" not in columns:
+        return
+
+    conn.execute("BEGIN")
+    try:
+        conn.execute(
+            "ALTER TABLE openfda_reactions RENAME TO openfda_reactions_product_level"
+        )
+        conn.execute(
+            "CREATE TABLE openfda_reactions ("
+            "ingredient_name TEXT NOT NULL, "
+            "reaction_term TEXT NOT NULL, "
+            "report_count INTEGER NOT NULL CHECK (report_count >= 0), "
+            "fetched_at TEXT NOT NULL, "
+            "PRIMARY KEY (ingredient_name, reaction_term))"
+        )
+        conn.execute(
+            "INSERT INTO openfda_reactions "
+            "(ingredient_name, reaction_term, report_count, fetched_at) "
+            "SELECT old.ingredient_name, old.reaction_term, old.report_count, old.fetched_at "
+            "FROM openfda_reactions_product_level AS old "
+            "WHERE old.rowid = ("
+            "SELECT candidate.rowid FROM openfda_reactions_product_level AS candidate "
+            "WHERE candidate.ingredient_name = old.ingredient_name "
+            "AND candidate.reaction_term = old.reaction_term "
+            "ORDER BY candidate.fetched_at DESC, candidate.product_id LIMIT 1)"
+        )
+        conn.execute("DROP TABLE openfda_reactions_product_level")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
 
 
 # helper functions

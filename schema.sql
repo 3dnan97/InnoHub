@@ -39,3 +39,11 @@ CREATE TABLE IF NOT EXISTS comments (
     comment_text  TEXT,
     likes         INTEGER
 );
+
+CREATE TABLE IF NOT EXISTS openfda_reactions (
+    ingredient_name TEXT NOT NULL,
+    reaction_term   TEXT NOT NULL,
+    report_count    INTEGER NOT NULL CHECK (report_count >= 0),
+    fetched_at      TEXT NOT NULL,
+    PRIMARY KEY (ingredient_name, reaction_term)
+);

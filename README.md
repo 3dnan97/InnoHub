@@ -1,10 +1,10 @@
 # Campaign Comment Insights
 
-A Python project for analyzing the fictional Halvoria Pharma campaign comments in the WEFRA LIFE case study. It cleans delivery CSVs and loads them into SQLite; openFDA enrichment, LLM classification, and the web report are planned next.
+A Python project for analyzing the fictional Halvoria Pharma campaign comments in the WEFRA LIFE case study. It cleans delivery CSVs, loads them into SQLite, and enriches products with openFDA reaction counts. LLM classification and the web report are planned next.
 
 ## Current Status
 
-CSV cleaning and SQLite loading are implemented, including duplicate handling, idempotent updates, and retaining comments whose posts are missing. openFDA enrichment, LLM classification, and the web report are not implemented yet.
+CSV cleaning, SQLite loading, and openFDA enrichment are implemented. The loader handles duplicate rows, idempotent updates, and comments whose posts are missing. LLM classification and the web report are not implemented yet.
 
 ## Setup
 
@@ -63,6 +63,12 @@ python main.py data/delivery_1 --db path/to/another.db
 ```
 
 Run logs are printed in the terminal and appended to `logs/pipeline.log`.
+
+## openFDA Enrichment
+
+Each pipeline run queries openFDA once per distinct cleaned active ingredient for its top 10 reported reaction terms. Results and their fetch timestamps are stored by ingredient and reaction term in the `openfda_reactions` table in `campaigns.db`; products link to them through `ingredient_name`. If an API request fails, previously stored results for that ingredient are kept.
+
+These are counts from FAERS adverse-event reports, not proof that a product caused a reaction or estimates of how often it occurs. See the [openFDA drug event API](https://open.fda.gov/apis/drug/event/) documentation.
 
 
 ## Data Cleaning
