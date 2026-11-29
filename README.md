@@ -56,6 +56,9 @@ GEMINI_API_KEY=your_key_here
 
 Never commit `.env` or share its API key. `.env.example` lists every setting with an explanation.
 
+The delivery CSVs from the case study are not in the repository. Copy them into `data/`, so the folders
+are `data/delivery_1/` and `data/delivery_2/`.
+
 ## How to run
 
 ```bash
