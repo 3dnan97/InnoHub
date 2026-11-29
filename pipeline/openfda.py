@@ -30,7 +30,13 @@ def fetch_reactions(ingredient, limit=DEFAULT_LIMIT):
 		timeout=REQUEST_TIMEOUT,
 	)
 	if response.status_code == 404:
-		return []
+		try:
+			error = response.json().get("error", {})
+		except (ValueError, AttributeError):
+			error = {}
+		message = str(error.get("message", "")).casefold()
+		if error.get("code") == "NOT_FOUND" and "no matches found" in message:
+			return []
 	response.raise_for_status()
 
 	payload = response.json()
@@ -82,6 +88,12 @@ def enrich_ingredients(conn, limit=DEFAULT_LIMIT):
 		)
 		conn.commit()
 		stored += len(reactions)
-		logger.info("openFDA %s: stored %d reaction terms", ingredient, len(reactions))
+		if reactions:
+			logger.info("openFDA %s: stored %d reaction terms", ingredient, len(reactions))
+		else:
+			logger.warning(
+				"openFDA reports no matches for %s; stored 0 reaction terms",
+				ingredient,
+			)
 
 	return stored

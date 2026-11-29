@@ -44,8 +44,22 @@ class OpenFdaTests(TestCase):
 
     def test_no_matches_returns_empty(self):
         response = Mock(status_code=404)
+        response.json.return_value = {
+            "error": {"code": "NOT_FOUND", "message": "No matches found!"}
+        }
         with patch("pipeline.openfda.requests.get", return_value=response):
             self.assertEqual(openfda.fetch_reactions("unknown ingredient"), [])
+
+    def test_unexpected_404_raises_instead_of_becoming_empty_results(self):
+        response = Mock(status_code=404)
+        response.json.return_value = {
+            "error": {"code": "INVALID_FIELD", "message": "Unknown field"}
+        }
+        response.raise_for_status.side_effect = requests.HTTPError("404 invalid query")
+
+        with patch("pipeline.openfda.requests.get", return_value=response):
+            with self.assertRaises(requests.HTTPError):
+                openfda.fetch_reactions("diphenhydramine")
 
     def test_refreshes_each_shared_ingredient_once_and_preserves_results_on_failure(self):
         conn = sqlite3.connect(":memory:")
@@ -86,6 +100,21 @@ class OpenFdaTests(TestCase):
             "SELECT reaction_term, report_count FROM openfda_reactions"
         ).fetchall()
         self.assertEqual(rows, [("FATIGUE", 8)])
+
+        with patch.object(openfda, "fetch_reactions", side_effect=requests.HTTPError("400 bad request")):
+            self.assertEqual(openfda.enrich_ingredients(conn), 0)
+        rows = conn.execute(
+            "SELECT reaction_term, report_count FROM openfda_reactions"
+        ).fetchall()
+        self.assertEqual(rows, [("FATIGUE", 8)])
+
+        with self.assertLogs("pipeline.openfda", level="WARNING") as captured:
+            with patch.object(openfda, "fetch_reactions", return_value=[]):
+                self.assertEqual(openfda.enrich_ingredients(conn), 0)
+        self.assertIn("no matches for diphenhydramine", captured.output[0])
+        self.assertEqual(
+            conn.execute("SELECT COUNT(*) FROM openfda_reactions").fetchone()[0], 0
+        )
         conn.close()
 
     def test_init_db_migrates_product_level_rows_to_ingredient_level(self):
