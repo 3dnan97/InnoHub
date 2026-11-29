@@ -47,3 +47,24 @@ CREATE TABLE IF NOT EXISTS openfda_reactions (
     fetched_at      TEXT NOT NULL,
     PRIMARY KEY (ingredient_name, reaction_term)
 );
+
+CREATE TABLE IF NOT EXISTS comment_analysis (
+    comment_id       TEXT PRIMARY KEY REFERENCES comments(comment_id),
+    topic            TEXT NOT NULL CHECK (topic IN
+                         ('effect','side_effect','price_availability','usage_question','other','spam')),
+    sentiment        TEXT NOT NULL CHECK (sentiment IN ('positive','neutral','negative')),
+    side_effect_flag INTEGER NOT NULL CHECK (side_effect_flag IN (0, 1)),
+    reason           TEXT NOT NULL,
+    analysed_text    TEXT,
+    decided_by       TEXT NOT NULL CHECK (decided_by IN
+                         ('llm','keyword_override','llm_failed','no_text')),
+    analysed_hash    TEXT NOT NULL,
+    prompt_hash      TEXT,
+    model            TEXT,
+    raw_response     TEXT,
+    analysed_at      TEXT NOT NULL,
+    CHECK ((topic = 'side_effect') = (side_effect_flag = 1))
+);
+
+CREATE INDEX IF NOT EXISTS idx_comment_analysis_hash
+    ON comment_analysis(analysed_hash);

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from pipeline import clean, load, openfda
+from pipeline import clean, load, openfda, classify, export
 
 TABLES = ("products", "campaigns", "posts", "comments")
 LOG_DIR = Path("logs")
@@ -48,6 +48,8 @@ def run_delivery(folder, db_path="campaigns.db"):
         load.init_db(conn)
         stats = load.load_all(conn, cleaned)
         stats["openfda_reactions"] = openfda.enrich_ingredients(conn)
+        stats["classification"] = classify.classify_pending(conn)
+        stats["export"] = str(export.export_classified_comments(conn))
     finally:
         conn.close()
     log_summary(stats)
@@ -58,7 +60,7 @@ def run_delivery(folder, db_path="campaigns.db"):
 def log_summary(stats):
     logging.info("Summary")
     for name, s in stats.items():
-        if hasattr(s, "items"):
+        if hasattr(s, "items") and {"inserted", "updated", "unchanged", "stale", "rejected"}.issubset(s):
             logging.info("  %-10s inserted %5d | updated %4d | unchanged %5d | stale %3d | "
                          "rejected %3d", name, s["inserted"], s["updated"], s["unchanged"],
                          s["stale"], s["rejected"])
@@ -67,7 +69,7 @@ def log_summary(stats):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Clean and load one delivery folder.")
+    parser = argparse.ArgumentParser(description="Clean, load, enrich, classify and export one delivery folder.")
     parser.add_argument("folder", help="folder with the delivery CSV files")
     parser.add_argument("--db", default="campaigns.db", help="SQLite database file")
     args = parser.parse_args()
