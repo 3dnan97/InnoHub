@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campaign Comment Insights</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --border: rgba(11,11,11,0.10);
+    /* Sentiment is polarity -> diverging pair: blue (positive) / gray (neutral) / red (negative) */
+    --positive: #257de0; --neutral: #b5b5b5; --negative: #ec4647;
+    --bar: #257de0; --critical: #dc3c3d; --warning: #fbb315; --track: #eef2f7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --border: rgba(255,255,255,0.10);
+      --positive: #338ced; --neutral: #5a5a5a; --negative: #eb6263;
+      --bar: #338ced; --track: #24282e;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --border: rgba(255,255,255,0.10);
+    --positive: #338ced; --neutral: #5a5a5a; --negative: #eb6263;
+    --bar: #338ced; --track: #24282e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--ink-2); margin: 0 0 16px; font-size: 14px; }
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+            padding: 20px; margin-top: 20px; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* status tiles */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+  .tile .label { color: var(--ink-2); font-size: 13px; }
+  .tile .value { font-size: 24px; font-weight: 600; }
+  .banner { margin-top: 16px; padding: 12px 16px; border-radius: 8px; border: 1px solid var(--warning);
+            background: color-mix(in srgb, var(--warning) 12%, var(--surface)); }
+
+  /* sentiment: 100% stacked bars */
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); margin-bottom: 12px; }
+  .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .srow { display: grid; grid-template-columns: minmax(0, 260px) 1fr 64px; gap: 12px; align-items: center;
+          padding: 8px 0; border-top: 1px solid var(--grid); }
+  .srow:first-of-type { border-top: 0; }
+  .srow .name { font-size: 14px; }
+  .srow .name small { display: block; color: var(--ink-2); }
+  .stack { display: flex; gap: 2px; height: 20px; }
+  .stack span { border-radius: 2px; min-width: 0; }
+  .stack span:first-child { border-radius: 4px 2px 2px 4px; }
+  .stack span:last-child { border-radius: 2px 4px 4px 2px; }
+  .srow .n { text-align: right; color: var(--ink-2); font-size: 13px; }
+  .srow .pcts { grid-column: 2; font-size: 12px; color: var(--ink-2); margin-top: -6px; }
+  .orphan-row .name { font-style: italic; }
+  @media (max-width: 640px) {   /* phone: name above, bar gets the full width */
+    .srow { grid-template-columns: 1fr 56px; row-gap: 6px; }
+    .srow .name { grid-column: 1 / -1; }
+    .srow .pcts { grid-column: 1 / -1; margin-top: 0; }
+  }
+  td.date { white-space: nowrap; }
+
+  /* products */
+  .products { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 12px; }
+  .product { border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+  .product h3 { margin: 0; font-size: 16px; }
+  .product .ingr { color: var(--ink-2); font-size: 13px; margin-bottom: 12px; }
+  .big { font-size: 32px; font-weight: 600; line-height: 1.1; }
+  .split { font-size: 13px; color: var(--ink-2); margin: 4px 0 16px; }
+  .fda-title { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+  .fda { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+  .fda li { display: grid; grid-template-columns: minmax(0, 1fr) 52px; gap: 8px; align-items: center; margin: 3px 0; }
+  .fda .term { position: relative; padding: 2px 6px; overflow-wrap: anywhere; }
+  .fda .term i { position: absolute; inset: 0 auto 0 0; background: var(--bar); opacity: .16;
+                 border-radius: 0 4px 4px 0; }
+  .fda .c { text-align: right; color: var(--ink-2); }
+  .note { font-size: 12px; color: var(--ink-2); margin-top: 12px; }
+
+  /* review table */
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+  .filters select, .filters input { font: inherit; padding: 6px 10px; border-radius: 6px;
+       border: 1px solid var(--border); background: var(--surface); color: var(--ink); }
+  .filters input { flex: 1; min-width: 180px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 760px; }
+  th { text-align: left; color: var(--ink-2); font-weight: 600; border-bottom: 1px solid var(--grid); padding: 8px; }
+  td { border-bottom: 1px solid var(--grid); padding: 8px; vertical-align: top; }
+  td.text { max-width: 340px; }
+  .muted { color: var(--ink-2); }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px;
+           border: 1px solid var(--border); white-space: nowrap; }
+  .badge.failed { border-color: var(--critical); }
+  .badge.orphan { border-color: var(--warning); }
+  .count { color: var(--ink-2); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Campaign Comment Insights</h1>
+  <p class="sub">Halvoria Pharma · social-media campaign comments, classified by an LLM with keyword safeguards.
+    Last analysis: <span class="num">{{ status.last_analysed[:16].replace('T', ' ') if status.last_analysed else 'never' }}</span> UTC</p>
+
+  <div class="tiles">
+    <div class="tile"><div class="label">Comments</div><div class="value num">{{ "{:,}".format(status.total) }}</div></div>
+    <div class="tile"><div class="label">Analysed</div><div class="value num">{{ "{:,}".format(status.analysed) }}</div></div>
+    <div class="tile"><div class="label">Needs human review</div><div class="value num">{{ "{:,}".format(status.flagged) }}</div></div>
+    <div class="tile"><div class="label">Comments without a post</div><div class="value num">{{ "{:,}".format(status.orphans) }}</div></div>
+  </div>
+  {% if status.pending %}
+  <div class="banner" role="status">⚠ <strong>{{ "{:,}".format(status.pending) }} comments are not analysed yet</strong>
+    (LLM request budget or daily quota reached). They are <em>not</em> in the numbers or the review list below.
+    Run the pipeline again to continue.</div>
+  {% endif %}
+
+  <section aria-labelledby="h-sent">
+    <h2 id="h-sent">Sentiment per campaign</h2>
+    <p class="sub">Share of analysed comments per campaign. Empty comments are left out.</p>
+    <div class="legend">
+      <span><i class="key" style="background:var(--positive)"></i>Positive</span>
+      <span><i class="key" style="background:var(--neutral)"></i>Neutral</span>
+      <span><i class="key" style="background:var(--negative)"></i>Negative</span>
+    </div>
+    {% for c in campaigns %}
+    <div class="srow {{ 'orphan-row' if not c.campaign_id }}">
+      <div class="name">{% if c.campaign_id %}<span class="muted num">{{ c.campaign_id }}</span> {% endif %}{{ c.campaign_name }}
+        <small>{{ c.product_name }}</small></div>
+      <div>
+        <div class="stack" role="img"
+             aria-label="{% for s in ('positive','neutral','negative') %}{{ s }} {{ c.counts[s] }} ({{ '%.0f' % c.pct[s] }}%){{ ', ' if not loop.last }}{% endfor %}">
+          {% for s in ('positive','neutral','negative') %}{% if c.counts[s] %}
+          <span style="flex:{{ c.counts[s] }};background:var(--{{ s }})"
+                title="{{ s|capitalize }}: {{ c.counts[s] }} of {{ c.total }} ({{ '%.0f' % c.pct[s] }}%)"></span>
+          {% endif %}{% endfor %}
+        </div>
+      </div>
+      <div class="n num">n = {{ c.total }}</div>
+      <div class="pcts num">{{ '%.0f' % c.pct.positive }}% positive · {{ '%.0f' % c.pct.neutral }}% neutral · {{ '%.0f' % c.pct.negative }}% negative</div>
+    </div>
+    {% else %}
+    <p class="muted">No analysed comments yet.</p>
+    {% endfor %}
+  </section>
+
+  <section aria-labelledby="h-se">
+    <h2 id="h-se">Side-effect comments per product</h2>
+    <p class="sub">Comments flagged as a possible side effect, next to the reactions most often reported to openFDA
+      for the product's active ingredient.</p>
+    <div class="products">
+      {% for p in products %}
+      <div class="product">
+        <h3>{{ p.product_name }}</h3>
+        <div class="ingr">{{ p.active_ingredient }}</div>
+        <div class="big num">{{ p.flagged }}</div>
+        <div class="split num">side-effect comments of {{ p.analysed }} analysed
+          {%- if p.analysed %} ({{ '%.0f' % (100 * p.flagged / p.analysed) }}%){% endif %}<br>
+          LLM {{ p.by_llm }} · keyword override {{ p.by_keyword }} · analysis failed {{ p.by_failure }}</div>
+        <p class="fda-title">openFDA: top reported reactions for “{{ p.ingredient_name }}”</p>
+        {% if p.reactions %}
+        <ol class="fda">
+          {% for r in p.reactions %}
+          <li><span class="term"><i style="width:{{ '%.1f' % r.pct }}%"></i>{{ r.reaction_term|lower|capitalize }}</span>
+              <span class="c num" title="{{ r.report_count }} reports">{{ "{:,}".format(r.report_count) }}</span></li>
+          {% endfor %}
+        </ol>
+        {% else %}
+        <p class="muted">No openFDA data stored for this ingredient.</p>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% if orphan_side_effects.flagged %}
+    <p class="note">⚠ {{ orphan_side_effects.flagged }} further side-effect comment(s) belong to posts that do not exist,
+      so they cannot be linked to a product. They are in the review list below.</p>
+    {% endif %}
+    <p class="note">openFDA counts are adverse-event <em>reports</em> mentioning the ingredient (often taken with other
+      drugs, often prescription strength). They are not proof that the ingredient caused the reaction, and they are
+      not comparable 1:1 with the comment counts.</p>
+  </section>
+
+  <section aria-labelledby="h-rev">
+    <h2 id="h-rev">Needs human review</h2>
+    <p class="sub">Every comment flagged as a possible side effect. Failed analyses and comments without a post come first.</p>
+    <div class="filters">
+      <select id="f-product" aria-label="Filter by product">
+        <option value="">All products</option>
+        {% for p in products %}<option>{{ p.product_name }}</option>{% endfor %}
+        <option value="__none__">No product (post missing)</option>
+      </select>
+      <select id="f-source" aria-label="Filter by source">
+        <option value="">All sources</option>
+        {% for key, label in decided_by_labels.items() if key != 'no_text' %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+      </select>
+      <input id="f-text" type="search" placeholder="Search comment or reason…" aria-label="Search comment or reason">
+    </div>
+    <p class="count"><span id="shown">{{ review|length }}</span> of {{ review|length }} flagged comments shown</p>
+    <div class="scroll">
+      <table id="review">
+        <thead><tr><th>Comment</th><th>Why flagged</th><th>Product</th><th>Campaign</th><th>Post</th><th>Date</th></tr></thead>
+        <tbody>
+        {% for r in review %}
+          <tr data-product="{{ r.product_name or '__none__' }}" data-source="{{ r.decided_by }}">
+            <td class="text"><span class="muted num">{{ r.comment_id }}</span><br>{{ r.comment_text }}</td>
+            <td>{{ r.reason }}<br>
+              <span class="badge {{ 'failed' if r.decided_by == 'llm_failed' }}">{{ decided_by_labels[r.decided_by] }}</span></td>
+            <td>{{ r.product_name or '—' }}</td>
+            <td>{% if r.campaign_id %}<span class="muted num">{{ r.campaign_id }}</span> {{ r.campaign_name }}{% else %}—{% endif %}</td>
+            <td>{% if r.post_id %}<span class="num">{{ r.post_id }}</span><br><span class="muted">{{ r.platform }}</span>
+                {% else %}<span class="badge orphan">post missing</span><br><span class="muted num">{{ r.post_id_raw or 'no id' }}</span>{% endif %}</td>
+            <td class="num muted date">{{ (r.created_at or '')[:10] }}{% if r.edited_at %}<br>edited{% endif %}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" class="muted">No flagged comments.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+  // Client-side filters for the review table (no server round trip needed).
+  const rows = [...document.querySelectorAll('#review tbody tr[data-product]')];
+  const product = document.getElementById('f-product');
+  const source = document.getElementById('f-source');
+  const text = document.getElementById('f-text');
+  function apply() {
+    const q = text.value.trim().toLowerCase();
+    let shown = 0;
+    for (const tr of rows) {
+      const ok = (!product.value || tr.dataset.product === product.value)
+              && (!source.value || tr.dataset.source === source.value)
+              && (!q || tr.textContent.toLowerCase().includes(q));
+      tr.hidden = !ok;
+      shown += ok;
+    }
+    document.getElementById('shown').textContent = shown;
+  }
+  [product, source, text].forEach(el => el.addEventListener('input', apply));
+</script>
+</body>
+</html>
