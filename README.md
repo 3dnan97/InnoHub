@@ -1,10 +1,18 @@
 # Campaign Comment Insights
 
-A Python project for analyzing the fictional Halvoria Pharma campaign comments in the WEFRA LIFE case study. It cleans delivery CSVs, loads them into SQLite, and enriches products with openFDA reaction counts. LLM classification and the web report are planned next.
+A re-runnable Python pipeline for the WEFRA LIFE case study (fictional client Halvoria Pharma). One
+command takes one delivery folder, cleans the CSVs, loads them into SQLite, adds openFDA side-effect
+data for each active ingredient, classifies every new or changed comment with an LLM (Gemini), and
+exports the results. A small Flask page shows the report.
 
-## Current Status
+```
+python main.py data/delivery_X  ->  clean -> load -> openFDA -> LLM -> export CSV   (writes campaigns.db)
+python -m report.app            ->  reads campaigns.db -> web report                (never calls the LLM)
+```
 
-CSV cleaning, SQLite loading, and openFDA enrichment are implemented. The loader handles duplicate rows, idempotent updates, and comments whose posts are missing. LLM classification and the web report are not implemented yet.
+**Current results (delivery_1 + delivery_2):** 3,464 comments, all analysed. 155 are flagged as a
+possible side effect and listed for human review (Calmeryn Night 57, Dermolyx 51, Gastrelle 45, and
+2 comments whose post does not exist).
 
 ## Setup
 
@@ -40,37 +48,267 @@ After activating the virtual environment, install dependencies on any platform:
 python -m pip install -r requirements.txt
 ```
 
-Add your Gemini API key to `.env`:
+Add your Gemini API key to `.env` (free key: https://aistudio.google.com/apikey):
 
 ```dotenv
 GEMINI_API_KEY=your_key_here
 ```
 
-Never commit `.env` or share its API key. `.env.example` contains safe defaults and placeholders.
+Never commit `.env` or share its API key. `.env.example` lists every setting with an explanation.
 
-## Run the Pipeline
-
-Run one delivery folder from the project root, example:
+## How to run
 
 ```bash
-python main.py data/delivery_1
+python main.py data/delivery_1        # process one delivery (works for any future delivery folder)
+python main.py data/delivery_2
+python -m report.app                  # report at http://127.0.0.1:5000
+python -m pytest                      # tests (no API calls)
 ```
 
-The default SQLite database is `campaigns.db`. To choose another database file, pass `--db`:
+- The database is `campaigns.db`. Use `--db other.db` for another file (and `REPORT_DB=other.db` for the report).
+- Every run prints what it did and appends it with timestamps to `logs/pipeline.log`.
+- The required CSV is written to `output/classified_comments.csv` with exactly the columns
+  `comment_id, topic, sentiment, side_effect_flag, reason` (`side_effect_flag` is `true`/`false`).
+- On the free Gemini tier a big delivery may not finish in one day (see [LLM settings](#llm-settings)).
+  Just run the same command again: it continues where it stopped.
 
-```bash
-python main.py data/delivery_1 --db path/to/another.db
+## Database
+
+SQLite, six tables. The schema is in [schema.sql](schema.sql).
+
+```mermaid
+erDiagram
+    products ||--o{ campaigns : "has"
+    campaigns ||--o{ posts : "has"
+    posts |o--o{ comments : "has (post_id can be NULL = orphan)"
+    comments ||--o| comment_analysis : "analysed once"
+    products }o..o{ openfda_reactions : "by ingredient_name (no FK)"
+
+    products {
+        TEXT product_id PK
+        TEXT product_name
+        TEXT category
+        TEXT form
+        TEXT active_ingredient
+        TEXT ingredient_name
+        DATE launch_date
+    }
+    campaigns {
+        TEXT campaign_id PK
+        TEXT product_id FK
+        TEXT campaign_name
+        DATE start_date
+        DATE end_date
+        INTEGER budget_eur
+        TEXT target_age
+    }
+    posts {
+        TEXT post_id PK
+        TEXT campaign_id FK
+        TEXT platform
+        TIMESTAMP published_at
+        INTEGER impressions
+        INTEGER likes
+    }
+    comments {
+        TEXT comment_id PK
+        TEXT post_id FK "nullable"
+        TEXT post_id_raw
+        TEXT author_handle
+        TIMESTAMP created_at
+        TIMESTAMP edited_at
+        TEXT comment_text "nullable"
+        INTEGER likes
+    }
+    openfda_reactions {
+        TEXT ingredient_name PK
+        TEXT reaction_term PK
+        INTEGER report_count
+        TEXT fetched_at
+    }
+    comment_analysis {
+        TEXT comment_id PK, FK
+        TEXT topic
+        TEXT sentiment
+        INTEGER side_effect_flag
+        TEXT reason
+        TEXT analysed_text
+        TEXT decided_by
+        TEXT analysed_hash
+        TEXT prompt_hash
+        TEXT model
+        TEXT raw_response
+        TEXT analysed_at
+    }
 ```
 
-Run logs are printed in the terminal and appended to `logs/pipeline.log`.
+Design decisions:
+- **`comment_analysis` is its own table**, not columns in `comments`. Loading data and analysing it are
+  separate steps, and the table also stores how each result was made (model, prompt hash, raw LLM
+  answer, `decided_by`), so every label can be traced.
+- **`openfda_reactions` is keyed by ingredient, not product.** openFDA is queried per ingredient, so two
+  products with the same ingredient share one set of counts instead of storing copies.
+- **`comments.post_id` may be NULL**, with the original value kept in `post_id_raw` (see the orphan question below).
+- The database enforces the labels: `CHECK` constraints only allow the six topics and three sentiments,
+  and `topic = 'side_effect'` exactly when `side_effect_flag = 1`.
 
-## openFDA Enrichment
+## Data cleaning
 
-Each pipeline run queries openFDA once per distinct cleaned active ingredient for its top 10 reported reaction terms. Results and their fetch timestamps are stored by ingredient and reaction term in the `openfda_reactions` table in `campaigns.db`; products link to them through `ingredient_name`. If an API request fails, previously stored results for that ingredient are kept.
+All cleaning is code in [pipeline/clean.py](pipeline/clean.py), so every delivery gets the same rules. My
+rules: **fix only what I am sure about** (otherwise store NULL and log a warning, never guess), and
+**never delete anything that could hide a side effect** (only exact duplicate rows are dropped).
 
-These are counts from FAERS adverse-event reports, not proof that a product caused a reaction or estimates of how often it occurs. See the [openFDA drug event API](https://open.fda.gov/apis/drug/event/) documentation.
+Main problems found in delivery_1 (full list with numbers and reasons: [Cleaning Notes](Cleaning%20Notes.md)):
 
+| Problem | What I did |
+|---|---|
+| Exact duplicate rows (75 comments, 1 campaign, 1 post) | Dropped the copies |
+| Five timestamp formats (ISO, `...Z`, `13.08.2026 17:52`, `12/31/2025 02:16 PM`, Unix numbers) | Converted all to `YYYY-MM-DD HH:MM:SS`, treated as UTC |
+| Broken IDs (`P1` instead of `P01`) | Fixed, the pattern is clear |
+| German number format (`25.000` budget, `86.073` impressions) | Read the dot as a thousands separator |
+| Platform spellings (`FB`, `IG`, `Insta`, `tiktok`, `YT`...) | Mapped to Facebook, Instagram, TikTok, YouTube |
+| Missing impressions | NULL, not guessed |
+| Broken encoding (`fÃ¼r`), HTML codes (`&lt;3`), extra spaces | Repaired, unescaped, trimmed |
+| Empty or placeholder text (`NULL`, `n/a`) | Stored as NULL, not sent to the LLM |
+| Spam | **Kept.** A spam comment can contain a side effect (`CM002737` was edited to add "My skin got red and swollen") |
+| Ingredient includes strength (`Diphenhydramine HCl 50 mg`) | Added a cleaned `ingredient_name` for openFDA, kept the original |
 
-## Data Cleaning
+### Some comments point to posts that do not exist. What did I do with them, and why?
 
-See [Cleaning Notes](Cleaning%20Notes.md) for the data issues found and the decisions made to handle them.
+**I kept them.** 25 comments in delivery_1 (29 after delivery_2) point to posts like `PO9682`, while
+the real posts are `PO0001`–`PO0072` (and `PO0101`–`PO0114` in delivery_2). This is not a typo I could fix, so their `post_id` is stored as
+NULL and the original ID is kept in `post_id_raw`.
+
+Why not delete them: some of them describe possible side effects, for example `CM000276`: "my mouth is
+like a desert every morning now" (dry mouth). In pharma every possible side effect must be reviewed by
+a human, and the missing post doesn't change that. So they are classified like every other comment,
+appear in the review list marked **"post missing"** with their original post ID, and get their own row
+in the sentiment chart. If the post arrives in a later delivery, the comment is linked automatically.
+
+## openFDA enrichment
+
+Each run queries `https://api.fda.gov/drug/event.json` once per cleaned ingredient, with `search` on the
+ingredient and `count=patient.reaction.reactionmeddrapt.exact`, so openFDA does the counting. The top 10
+reactions are stored in `openfda_reactions` with a fetch timestamp. If a request fails, the previously
+stored results are kept.
+
+These are counts of adverse-event *reports*, not proof that the ingredient caused the reaction, and not
+comparable 1:1 with comment counts (reports often involve other drugs and prescription strengths).
+
+## LLM classification
+
+Model: `gemini-3.5-flash-lite` (free tier). Prompt: [prompts/classify.md](prompts/classify.md). Code:
+[pipeline/classify.py](pipeline/classify.py). For each comment the LLM returns `topic`, `sentiment`,
+`side_effect_flag` and a short English `reason`.
+
+### The side-effect rule: never miss one
+
+A false alarm costs a reviewer one minute; a missed side effect is the one error that is not acceptable.
+So the flag does not depend on the LLM alone:
+
+1. **Prompt:** "when in doubt, flag it", with German/English examples of hard cases: side effects
+   inside praise, in other people ("my grandma was confused"), blamed on something else ("probably the
+   pizza"), joked about, hidden in spam, and negations that are *not* side effects ("null Nebenwirkungen").
+2. **Structured output:** Gemini must answer in a fixed JSON schema with only the allowed labels, so
+   answers cannot be unreadable.
+3. **Consistency:** if the LLM says topic `side_effect` *or* sets the flag, both are set. A conflict
+   always resolves towards flagging.
+4. **Keyword safety net:** German and English symptom words (Übelkeit, Schwindel, Ausschlag, nausea,
+   dizzy, rash...) force the flag on even if the LLM said no (`decided_by = keyword_override`).
+5. **Failures:** missing or invalid answers are retried once. If they still fail, the comment is flagged
+   for review (`decided_by = llm_failed`) and retried on the next run. Nothing disappears silently.
+
+The report shows how each flag was decided (LLM, keyword override, analysis failed).
+
+### Only new or changed comments go to the LLM
+
+`comment_analysis` stores a hash of the text that was analysed and a hash of the prompt. A comment is
+sent to the LLM only if it has no analysis yet, its text changed, the prompt changed, or the last
+attempt failed. Everything else is skipped.
+
+### LLM settings
+
+Comments are sent in batches. The free tier allows 15 requests per minute and 500 per day, so the
+defaults in `.env.example` are:
+
+| Setting | Default | Why |
+|---|---|---|
+| `CLASSIFY_BATCH_SIZE` | 10 | ~3,000 comments in ~300 requests (fits in one day). Bigger batches save requests but raise the risk that the model mixes up comments. |
+| `CLASSIFY_MAX_REQUESTS` | 450 | Stays under the daily quota. Comments not reached are picked up by the next run. |
+| `CLASSIFY_REQUEST_INTERVAL_SECONDS` | 5 | 12 requests per minute, under the limit of 15. |
+
+On a per-minute rate limit the pipeline waits 60 seconds and retries once. When the daily quota is used
+up it stops cleanly and leaves the rest for the next run. With a paid tier I would use batch size 1
+with parallel requests, or Gemini's Batch API (cheaper, asynchronous), which suits deliveries that arrive as files.
+
+## Report
+
+`python -m report.app`, then open http://127.0.0.1:5000. One Flask page with server-rendered HTML/CSS
+charts (no JavaScript chart library, so the numbers are real text and the page works offline). It
+opens the database read-only and never calls the LLM. It shows:
+
+- **Sentiment per campaign:** a positive / neutral / negative bar with percentages and the number of
+  comments. Comments without a post get their own row.
+- **Side-effect comments per product** next to the top 10 openFDA reactions for its ingredient, with
+  how many flags came from the LLM, the keyword net, or failed analyses.
+- **Needs human review:** every flagged comment with its reason, post, platform, campaign and product.
+  Failed analyses and comments without a post come first. Filters by product, source and text search.
+- A warning banner if some comments are not analysed yet, so a half-finished run never looks complete.
+
+## New deliveries (delivery_2)
+
+`python main.py data/delivery_2` uses the same pipeline. delivery_2 has no `products.csv`; the loader
+uses the products already in the database. Every record is inserted or updated by its ID, so a re-run
+cannot create duplicates. A comment with a newer `edited_at` replaces the old version, and an older copy
+can never overwrite a newer edit (logged as `stale`). Details: [Cleaning Notes, Part B](Cleaning%20Notes.md).
+
+First run of delivery_2 (from `logs/pipeline.log`):
+
+```
+campaigns  inserted     1 | updated    0 | unchanged     0 | stale   0 | rejected   0
+posts      inserted    14 | updated    0 | unchanged     0 | stale   0 | rejected   0
+comments   inserted   434 | updated   30 | unchanged    39 | stale   0 | rejected   0
+classification {'classified': 456, 'keyword_override': 3, 'failed': 0, 'no_text': 5, 'unchanged': 3000, 'deferred': 0, 'api_requests': 46}
+```
+
+The 30 updated comments were edited. 15 of them added a new sentence describing a possible side effect,
+so they were analysed again. Running delivery_2 a **second time** changes nothing and makes no LLM calls:
+
+```
+campaigns  inserted     0 | updated    0 | unchanged     1 | stale   0 | rejected   0
+posts      inserted     0 | updated    0 | unchanged    14 | stale   0 | rejected   0
+comments   inserted     0 | updated    0 | unchanged   503 | stale   0 | rejected   0
+classification {'classified': 0, 'keyword_override': 0, 'failed': 0, 'no_text': 0, 'unchanged': 3464, 'deferred': 0, 'api_requests': 0}
+```
+
+## What I would do next with more time
+
+- **Fix the keyword negation false alarms.** All 10 keyword overrides are comments like "was worried
+  about feeling groggy, but nothing like that". The LLM got them right; the keywords don't understand negation.
+- **A bigger labelled test set** with the hard cases, measured per batch size (1 / 10 / 20), to turn
+  "batch size 10 is fine" from a reasoned choice into a measured one.
+- **Review workflow in the report:** let the reviewer mark a comment as reviewed / confirmed / false
+  alarm and store who did it and when. Confirmed false alarms are also new test data for the prompt.
+- **Compare comment symptoms with openFDA terms**, to highlight side effects that are *not* in the
+  openFDA top list. Those are the most interesting ones for a pharmacovigilance expert.
+- **Bonus B and C:** a watcher that runs the pipeline when a new delivery folder appears, and Docker
+  with PostgreSQL. For Postgres, the SQL would move behind one small database layer selected by
+  `DATABASE_URL`; today the code uses `sqlite3` directly.
+- Store deliveries that were processed (folder, time, counts) in a table, as an audit trail.
+
+## Project structure
+
+```
+main.py                 one command per delivery
+pipeline/clean.py       cleaning rules
+pipeline/load.py        schema, insert-or-update by ID, orphan handling
+pipeline/openfda.py     openFDA enrichment
+pipeline/classify.py    LLM classification and side-effect safeguards
+pipeline/export.py      output/classified_comments.csv
+prompts/classify.md     the prompt
+report/                 Flask report page
+schema.sql, erd.mmd     database schema and diagram
+tests/                  pytest tests (no API calls)
+Cleaning Notes.md       every data problem found, with numbers and reasons
+AI_LOG.md               AI tools used and what I had to correct
+```

@@ -146,5 +146,5 @@ comment was written before its post.
 - Running the same delivery twice changes nothing (all rows show as `unchanged`).
 - I tested the order delivery_1, delivery_2, delivery_1, delivery_2, delivery_2, delivery_1: the 30
   edits stay, and nothing is duplicated.
-- The LLM should only be called for new comments and for comments whose text changed (task 4 and 6
-  work together here, and this part is still to build).
+- The LLM is only called for new comments and for comments whose text changed. The second run of
+  delivery_2 made 0 API requests (see the README, "New deliveries").

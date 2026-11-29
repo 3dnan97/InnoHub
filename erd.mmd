@@ -1,0 +1,63 @@
+erDiagram
+    products ||--o{ campaigns : "has"
+    campaigns ||--o{ posts : "has"
+    posts |o--o{ comments : "has (post_id can be NULL = orphan)"
+    comments ||--o| comment_analysis : "analysed once"
+    products }o..o{ openfda_reactions : "by ingredient_name (no FK)"
+
+    products {
+        TEXT product_id PK
+        TEXT product_name
+        TEXT category
+        TEXT form
+        TEXT active_ingredient
+        TEXT ingredient_name
+        DATE launch_date
+    }
+    campaigns {
+        TEXT campaign_id PK
+        TEXT product_id FK
+        TEXT campaign_name
+        DATE start_date
+        DATE end_date
+        INTEGER budget_eur
+        TEXT target_age
+    }
+    posts {
+        TEXT post_id PK
+        TEXT campaign_id FK
+        TEXT platform
+        TIMESTAMP published_at
+        INTEGER impressions
+        INTEGER likes
+    }
+    comments {
+        TEXT comment_id PK
+        TEXT post_id FK "nullable"
+        TEXT post_id_raw
+        TEXT author_handle
+        TIMESTAMP created_at
+        TIMESTAMP edited_at
+        TEXT comment_text "nullable"
+        INTEGER likes
+    }
+    openfda_reactions {
+        TEXT ingredient_name PK
+        TEXT reaction_term PK
+        INTEGER report_count
+        TEXT fetched_at
+    }
+    comment_analysis {
+        TEXT comment_id PK, FK
+        TEXT topic
+        TEXT sentiment
+        INTEGER side_effect_flag
+        TEXT reason
+        TEXT analysed_text
+        TEXT decided_by
+        TEXT analysed_hash
+        TEXT prompt_hash
+        TEXT model
+        TEXT raw_response
+        TEXT analysed_at
+    }
