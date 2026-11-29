@@ -1,10 +1,10 @@
 # Campaign Comment Insights
 
-A Python project for analyzing the fictional Halvoria Pharma campaign comments in the WEFRA LIFE case study. The planned pipeline will load delivery CSVs into a database, classify comments with an LLM, enrich product data using openFDA, and provide a small web report.
+A Python project for analyzing the fictional Halvoria Pharma campaign comments in the WEFRA LIFE case study. It cleans delivery CSVs and loads them into SQLite; openFDA enrichment, LLM classification, and the web report are planned next.
 
 ## Current Status
 
-Project setup is in place. The data pipeline, database loading, openFDA enrichment, classification workflow, and report are not implemented yet.
+CSV cleaning and SQLite loading are implemented, including duplicate handling, idempotent updates, and retaining comments whose posts are missing. openFDA enrichment, LLM classification, and the web report are not implemented yet.
 
 ## Setup
 
@@ -48,4 +48,23 @@ GEMINI_API_KEY=your_key_here
 
 Never commit `.env` or share its API key. `.env.example` contains safe defaults and placeholders.
 
-The delivery pipeline command will be documented here once `main.py` is implemented.
+## Run the Pipeline
+
+Run one delivery folder from the project root, example:
+
+```bash
+python main.py data/delivery_1
+```
+
+The default SQLite database is `campaigns.db`. To choose another database file, pass `--db`:
+
+```bash
+python main.py data/delivery_1 --db path/to/another.db
+```
+
+Run logs are printed in the terminal and appended to `logs/pipeline.log`.
+
+
+## Data Cleaning
+
+See [Cleaning Notes](Cleaning%20Notes.md) for the data issues found and the decisions made to handle them.
