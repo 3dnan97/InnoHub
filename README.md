@@ -390,19 +390,41 @@ Bonus A it re-classifies every comment once (~350 requests).
 
 ## What I would do next with more time
 
+**Turn it into an online tool for the team**
+- **Upload deliveries in the browser** instead of copying folders into `data/`, and watch the pipeline
+  run with live progress messages (for example over WebSockets): reading, cleaning, how many comments
+  are classified so far, warnings and errors.
+- **Connect directly to where the exports already are**, so nobody has to upload by hand: for example
+  the client's SharePoint, a cloud storage bucket, or the social media tool's API. The user picks the
+  files from there, and results (the classified CSV, the report) can be written back to the same
+  place. The watcher already identifies deliveries by their content, so a connector only has to fetch
+  the files; the rest of the pipeline stays the same. Access would use an app with the narrowest
+  permissions, with secrets outside the code, and the personal data in the comments (author names,
+  health information) stays within what the client allows.
+- **Work on the flagged comments in the page:** label them (confirmed side effect / false alarm), add a
+  comment, or correct a value, for example add a missing product or campaign so an orphan comment can
+  be linked. Every change is stored with who made it and when, because in pharma the review itself
+  has to be traceable. Confirmed false alarms also become new test data for the prompt.
+- **A customisable report:** filter by platform, product, campaign and time period, add more widgets
+  when the team needs them, and download the report (for example as PDF or CSV).
+
+**Improve the analysis**
 - **Re-classify all comments with the fixed prompt** (see Bonus A) and ask the team how they label the
   sentiment of praise that mentions a side effect.
-
 - **Fix the keyword negation false alarms.** All 10 keyword overrides are comments like "was worried
   about feeling groggy, but nothing like that". The LLM got them right; the keywords don't understand negation.
 - **A bigger labelled test set** with the hard cases, measured per batch size (1 / 10 / 20), to turn
   "batch size 10 is fine" from a reasoned choice into a measured one.
-- **Review workflow in the report:** let the reviewer mark a comment as reviewed / confirmed / false
-  alarm and store who did it and when. Confirmed false alarms are also new test data for the prompt.
 - **Compare comment symptoms with openFDA terms**, to highlight side effects that are *not* in the
   openFDA top list. Those are the most interesting ones for a pharmacovigilance expert.
-- **Bonus C: Docker with PostgreSQL.** For Postgres, the SQL would move behind one small database layer selected by
-  `DATABASE_URL`; today the code uses `sqlite3` directly.
+
+**Scale and infrastructure**
+- **Bonus C: Docker with PostgreSQL.** For Postgres, the SQL would move behind one small database layer
+  selected by `DATABASE_URL`; today the code uses `sqlite3` directly.
+- **Faster watcher checks for large archives.** The watcher re-hashes every delivery file on every check
+  (about 3 seconds per GB of CSVs). Caching each file's fingerprint by its size and modification time
+  would make unchanged folders almost free to check. Reading the `deliveries` table is not the issue:
+  it has one row per delivery, and even 100,000 rows load in about 150 ms.
 
 ## Project structure
 
