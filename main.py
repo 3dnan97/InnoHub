@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from pipeline import clean, load, openfda, classify, export
+from pipeline import clean, load, openfda, classify, export, deliveries
 
 TABLES = ("products", "campaigns", "posts", "comments")
 LOG_DIR = Path("logs")
@@ -41,17 +41,26 @@ def read_delivery(folder):
 
 def run_delivery(folder, db_path="campaigns.db"):
     logging.info("===== run started: delivery %s -> database %s =====", folder, db_path)
-    raw = read_delivery(folder)
-    cleaned = clean.clean_all(raw)
-    conn = load.connect(db_path)
+    fp = deliveries.fingerprint(folder)      # of the files as they are read now
     try:
-        load.init_db(conn)
-        stats = load.load_all(conn, cleaned)
-        stats["openfda_reactions"] = openfda.enrich_ingredients(conn)
-        stats["classification"] = classify.classify_pending(conn)
-        stats["export"] = str(export.export_classified_comments(conn))
-    finally:
-        conn.close()
+        raw = read_delivery(folder)
+        cleaned = clean.clean_all(raw)
+        conn = load.connect(db_path)
+        try:
+            load.init_db(conn)
+            stats = load.load_all(conn, cleaned)
+            stats["openfda_reactions"] = openfda.enrich_ingredients(conn)
+            stats["classification"] = classify.classify_pending(conn)
+            stats["export"] = str(export.export_classified_comments(conn))
+        finally:
+            conn.close()
+    except Exception as exc:
+        deliveries.record(db_path, folder, fp, "failed", f"{type(exc).__name__}: {exc}")
+        raise
+    status = deliveries.status_from(stats)
+    deliveries.record(db_path, folder, fp, status, stats)
+    if status != "done":
+        logging.warning("delivery %s is incomplete (not every comment was classified); run it again later", folder)
     log_summary(stats)
     logging.info("===== run finished =====")
     return stats

@@ -47,6 +47,13 @@ erDiagram
         INTEGER report_count
         TEXT fetched_at
     }
+    deliveries {
+        TEXT folder PK
+        TEXT fingerprint
+        TEXT status
+        TEXT processed_at
+        TEXT summary
+    }
     comment_analysis {
         TEXT comment_id PK, FK
         TEXT topic

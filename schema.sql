@@ -68,3 +68,12 @@ CREATE TABLE IF NOT EXISTS comment_analysis (
 
 CREATE INDEX IF NOT EXISTS idx_comment_analysis_hash
     ON comment_analysis(analysed_hash);
+
+-- Which delivery folders were processed (written by every run, read by watch.py, Bonus B).
+CREATE TABLE IF NOT EXISTS deliveries (
+    folder       TEXT PRIMARY KEY,
+    fingerprint  TEXT NOT NULL,
+    status       TEXT NOT NULL CHECK (status IN ('done', 'incomplete', 'failed')),
+    processed_at TEXT NOT NULL,
+    summary      TEXT
+);

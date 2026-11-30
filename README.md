@@ -68,6 +68,7 @@ python -m report.app                  # report at http://127.0.0.1:5000
 python -m pytest                      # tests (no API calls)
 python evaluate.py                    # Bonus A: compare stored LLM labels with data/labelled_sample.csv
 python evaluate.py --live             # Bonus A: test the current prompt on the 20 samples (2 API requests)
+python watch.py                       # Bonus B: process new delivery folders automatically (Ctrl+C to stop)
 ```
 
 - The database is `campaigns.db`. Use `--db other.db` for another file (and `REPORT_DB=other.db` for the report).
@@ -79,7 +80,7 @@ python evaluate.py --live             # Bonus A: test the current prompt on the 
 
 ## Database
 
-SQLite, six tables. The schema is in [schema.sql](schema.sql).
+SQLite, seven tables. The schema is in [schema.sql](schema.sql).
 
 ```mermaid
 erDiagram
@@ -131,6 +132,13 @@ erDiagram
         INTEGER report_count
         TEXT fetched_at
     }
+    deliveries {
+        TEXT folder PK
+        TEXT fingerprint
+        TEXT status
+        TEXT processed_at
+        TEXT summary
+    }
     comment_analysis {
         TEXT comment_id PK, FK
         TEXT topic
@@ -154,6 +162,8 @@ Design decisions:
 - **`openfda_reactions` is keyed by ingredient, not product.** openFDA is queried per ingredient, so two
   products with the same ingredient share one set of counts instead of storing copies.
 - **`comments.post_id` may be NULL**, with the original value kept in `post_id_raw` (see the orphan question below).
+- **`deliveries` stands on its own** (no relationships): every run records which delivery folder it
+  processed, a fingerprint of the files, and whether it finished. The watcher (Bonus B) uses it.
 - The database enforces the labels: `CHECK` constraints only allow the six topics and three sentiments,
   and `topic = 'side_effect'` exactly when `side_effect_flag = 1`.
 
@@ -328,6 +338,38 @@ net on every analysed comment. This found two things:
   had failed on those, the safety net would have missed them. I added these phrasings to the keyword
   list (with tests). Now every LLM-flagged comment also has a keyword match, with no new false alarms.
 
+## Bonus B: automation
+
+`python watch.py` watches `data/` and runs the same pipeline (`run_delivery` from `main.py`) whenever a
+delivery folder needs it. It checks every 30 seconds; stop it with Ctrl+C. I chose a small Python
+watcher over n8n or Make: no extra service to install, and it reuses the pipeline code unchanged.
+
+How it decides what to run: every pipeline run, manual or automatic, writes a row to the `deliveries`
+table with the folder, a fingerprint (hash of the CSV files), the time and the status. The watcher
+processes a folder when:
+
+| Situation | What happens |
+|---|---|
+| New folder with delivery CSVs | Processed |
+| Files changed since the last run (e.g. a corrected export) | Processed again |
+| Last run `incomplete` (daily LLM quota ran out) or `failed` | Retried, at most once per hour |
+| Already processed and unchanged | Skipped |
+| Files written in the last 10 seconds | Skipped for now, so a folder that is still being copied is not read |
+
+Folders are processed in natural order (`delivery_2` before `delivery_10`). Because loading and
+classification are idempotent, processing a folder again is always safe.
+
+To run it on a schedule instead of keeping it open, `python watch.py --once` checks once and exits,
+for example every 15 minutes with cron:
+
+```
+*/15 * * * * cd /path/to/project && .venv/bin/python watch.py --once
+```
+
+Note: the first time the watcher starts, it processes deliveries that were run before the
+`deliveries` table existed. That is harmless (nothing is duplicated), but with the fixed prompt from
+Bonus A it re-classifies every comment once (~350 requests).
+
 ## What I would do next with more time
 
 - **Re-classify all comments with the fixed prompt** (see Bonus A) and ask the team how they label the
@@ -341,10 +383,8 @@ net on every analysed comment. This found two things:
   alarm and store who did it and when. Confirmed false alarms are also new test data for the prompt.
 - **Compare comment symptoms with openFDA terms**, to highlight side effects that are *not* in the
   openFDA top list. Those are the most interesting ones for a pharmacovigilance expert.
-- **Bonus B and C:** a watcher that runs the pipeline when a new delivery folder appears, and Docker
-  with PostgreSQL. For Postgres, the SQL would move behind one small database layer selected by
+- **Bonus C: Docker with PostgreSQL.** For Postgres, the SQL would move behind one small database layer selected by
   `DATABASE_URL`; today the code uses `sqlite3` directly.
-- Store deliveries that were processed (folder, time, counts) in a table, as an audit trail.
 
 ## Project structure
 
@@ -358,6 +398,8 @@ pipeline/export.py      output/classified_comments.csv
 prompts/classify.md     the prompt
 report/                 Flask report page
 evaluate.py             Bonus A: LLM labels vs the team's labels, keyword cross-check
+watch.py                Bonus B: runs the pipeline when a new delivery folder appears
+pipeline/deliveries.py  which delivery folders were processed (used by main.py and watch.py)
 schema.sql, erd.mmd     database schema and diagram
 tests/                  pytest tests (no API calls)
 Cleaning Notes.md       every data problem found, with numbers and reasons
