@@ -5,7 +5,7 @@ This log records which AI tools I used and where I had to correct them.
 ## Tools Used
 
 - GitHub Copilot Chat (the chat UI displayed the model as GPT-6 Luna): used for planning, setup, implementation guidance, and troubleshooting.
-- Claude Code (Anthropic, in VS Code): used from task 4 on to review and fix the classifier, rewrite the prompt for batch requests, build the report page, write the evaluation script for Bonus A, and to draft the README. I reviewed, ran and tested every change.
+- Claude Code (Anthropic, in VS Code): used from task 4 on to review and fix the classifier, rewrite the prompt for batch requests, build the report page, write the evaluation script for Bonus A and the watcher for Bonus B, and to draft the README. I reviewed, ran and tested every change.
 - Google Gemini API (`gemini-3.5-flash-lite`): first a manual connectivity smoke test (`test_gemini.py`), then the classifier in the pipeline, using `prompts/classify.md`. It classified all 3,464 comments of delivery_1 and delivery_2.
 
 ## Corrections
@@ -40,3 +40,9 @@ This log records which AI tools I used and where I had to correct them.
     **Correction:** Added those phrasings to the keyword list, with tests, and checked that they create no new false alarms.
 	
     **How I noticed:** For Bonus A, `evaluate.py` also compares the LLM with the keyword net on every comment. With the first list, 27 comments the LLM had flagged matched no keyword, so they would have been missed if the LLM call had failed. After the fix it is 0.
+
+6. **What was wrong:** Claude's first version of the watcher (Bonus B) identified a delivery only by its folder path. Renaming a folder made it look like a new delivery, so the pipeline ran again on data it had already processed. The watcher also gave little feedback in the terminal: no sign that it was still running, and no message for folders it skipped.
+	
+    **Correction:** My idea: identify a delivery by its content. The watcher now compares the fingerprint of the files (a hash of the CSVs) with the deliveries already processed, so a renamed or copied folder with identical files is skipped ("same files as delivery_2, already processed"). I also asked for clearer messages: a "still alive" line every few minutes, a clear line when a delivery fails (with the retry time), and a message when a folder is skipped, waiting or removed. Each message is shown once, not on every check.
+	
+    **How I noticed:** I tested the watcher by hand: I renamed `delivery_2` to `d` and moved it back into `data/`, and it ran the whole delivery again. Renaming it back to `delivery_2` made it run once more. The re-runs were harmless (nothing was duplicated, 0 LLM requests), but they were unnecessary and would have been expensive after a prompt change.

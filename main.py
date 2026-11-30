@@ -23,6 +23,9 @@ def setup_logging():
     logfile = logging.FileHandler(LOG_DIR / "pipeline.log", encoding="utf-8")
     logfile.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(message)s"))
     logging.basicConfig(level=logging.INFO, handlers=[console, logfile])
+    # The Gemini library and its HTTP client log two lines per request; keep only their warnings/errors.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("google_genai").setLevel(logging.WARNING)
 
 
 def read_delivery(folder):

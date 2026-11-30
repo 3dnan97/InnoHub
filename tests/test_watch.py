@@ -46,7 +46,7 @@ def test_incomplete_run_is_retried_only_after_the_retry_interval(tmp_path):
     assert _due(data, db, retry_seconds=3600) == []
     later = time.time() + 3601
     assert [(f.name, r) for f, r in deliveries.due(db, data, retry_seconds=3600, now=later)] == \
-        [("delivery_1", "retry: last run was incomplete")]
+        [("delivery_1", "retry, last run was incomplete")]
 
 
 def test_folder_still_being_copied_is_not_read(tmp_path):
@@ -59,3 +59,24 @@ def test_status_from_classification_stats():
     assert deliveries.status_from({"classification": {"deferred": 0, "failed": 0}}) == "done"
     assert deliveries.status_from({"classification": {"deferred": 5, "failed": 0}}) == "incomplete"
     assert deliveries.status_from({"classification": {"deferred": 0, "failed": 2}}) == "incomplete"
+
+
+def test_renamed_folder_with_same_files_is_skipped(tmp_path):
+    data, db = tmp_path / "data", tmp_path / "t.db"
+    folder = _delivery(data, "delivery_2")
+    deliveries.record(db, folder, deliveries.fingerprint(folder), "done", {})
+    folder.rename(data / "d")                                         # renamed: same files, new name
+    plan = [(f.name, a, r) for f, a, r in deliveries.plan(db, data)]
+    assert plan == [("d", "skip", "same files as delivery_2, already processed")]
+    _delivery(data, "d", text="comment_id\nCM9\n")                    # now different files -> runs
+    assert _due(data, db) == [("d", "new delivery")]
+
+
+def test_plan_explains_skips_and_waits(tmp_path):
+    data, db = tmp_path / "data", tmp_path / "t.db"
+    done = _delivery(data, "delivery_1")
+    deliveries.record(db, done, deliveries.fingerprint(done), "done", {})
+    _delivery(data, "delivery_2", age=0)
+    actions = {f.name: (a, r) for f, a, r in deliveries.plan(db, data, settle_seconds=10)}
+    assert actions["delivery_1"][0] == "skip" and actions["delivery_1"][1].startswith("already processed")
+    assert actions["delivery_2"] == ("wait", "files are still being written")

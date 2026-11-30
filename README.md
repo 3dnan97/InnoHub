@@ -354,10 +354,28 @@ processes a folder when:
 | Files changed since the last run (e.g. a corrected export) | Processed again |
 | Last run `incomplete` (daily LLM quota ran out) or `failed` | Retried, at most once per hour |
 | Already processed and unchanged | Skipped |
+| Same files as a delivery that was already processed (a renamed or copied folder) | Skipped: a delivery is identified by its files, not only its name |
 | Files written in the last 10 seconds | Skipped for now, so a folder that is still being copied is not read |
 
 Folders are processed in natural order (`delivery_2` before `delivery_10`). Because loading and
 classification are idempotent, processing a folder again is always safe.
+
+The terminal only shows a message when something changes, plus a "still alive" line every 5 minutes:
+
+```
+watcher: started. Watching data/ every 30s (alive message every 5 min, Ctrl+C to stop)
+watcher: delivery_3: files are still being written -> waiting
+watcher: delivery_3: new delivery -> processing
+watcher: delivery_3: finished, done (comments inserted 1, updated 0; LLM requests 1)
+watcher: d: same files as delivery_2, already processed -> skipped
+watcher: broken: FAILED: ParserError: ... -> will retry after 60 min or when its files change
+watcher: delivery_3: removed from data (its data stays in the database)
+watcher: still alive, 3 delivery folder(s), 1 not finished. Next check in 30s
+```
+
+A failed delivery is reported once (with the full error below it), not on every check. If a check
+itself fails, for example because a manual run is writing to the database at the same moment, the
+watcher logs it and tries again on the next check instead of stopping.
 
 To run it on a schedule instead of keeping it open, `python watch.py --once` checks once and exits,
 for example every 15 minutes with cron:

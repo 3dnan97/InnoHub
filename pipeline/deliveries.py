@@ -73,32 +73,64 @@ def record(db_path, folder, fp, status, summary):
         conn.close()
 
 
-def due(db_path, data_dir, settle_seconds=10, retry_seconds=3600, now=None):
-    """Return [(folder, reason)] for every delivery folder that should be processed now."""
-    now = now or datetime.now(timezone.utc).timestamp()
-    stored = {}
-    if Path(db_path).exists():
-        conn = sqlite3.connect(db_path)
-        try:
-            if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'deliveries'").fetchone():
-                stored = {r[0]: r[1:] for r in conn.execute(
-                    "SELECT folder, fingerprint, status, processed_at FROM deliveries")}
-        finally:
-            conn.close()
+def _stored(db_path):
+    """{folder: (fingerprint, status, processed_at)} from the deliveries table (empty if there is none yet)."""
+    if not Path(db_path).exists():
+        return {}
+    conn = sqlite3.connect(db_path)
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'deliveries'").fetchone():
+            return {}
+        return {r[0]: r[1:] for r in conn.execute(
+            "SELECT folder, fingerprint, status, processed_at FROM deliveries")}
+    finally:
+        conn.close()
 
-    result = []
+
+def _short_time(iso):
+    return iso[:16].replace("T", " ") + " UTC"
+
+
+def plan(db_path, data_dir, settle_seconds=10, retry_seconds=3600, now=None):
+    """Decide for every delivery folder what to do now: [(folder, action, reason)].
+
+    action is "run" (process it now), "skip" (nothing to do) or "wait" (look again later).
+    A delivery is identified by its files, not only its name: a renamed or copied folder whose
+    files are identical to a delivery that was already processed is skipped.
+    """
+    now = now or datetime.now(timezone.utc).timestamp()
+    stored = _stored(db_path)
+    done_by_fp = {}                                  # fingerprint -> folder name of a finished run
+    for folder_key, (fp, status, _) in stored.items():
+        if status == "done":
+            done_by_fp.setdefault(fp, Path(folder_key).name)
+
+    decisions = []
     for folder in find_folders(data_dir):
         if seconds_since_last_change(folder, now) < settle_seconds:
-            continue                                  # still being copied; check again next time
-        previous = stored.get(key(folder))
-        if previous is None:
-            result.append((folder, "new delivery"))
+            decisions.append((folder, "wait", "files are still being written"))
             continue
-        fp, status, processed_at = previous
-        if fp != fingerprint(folder):
-            result.append((folder, "files changed since last run"))
-        elif status != "done":
-            age = now - datetime.fromisoformat(processed_at).timestamp()
-            if age >= retry_seconds:
-                result.append((folder, f"retry: last run was {status}"))
-    return result
+        fp = fingerprint(folder)
+        own = stored.get(key(folder))
+        if own and own[0] == fp and own[1] == "done":
+            decisions.append((folder, "skip", f"already processed (done, {_short_time(own[2])})"))
+        elif fp in done_by_fp:
+            decisions.append((folder, "skip", f"same files as {done_by_fp[fp]}, already processed"))
+        elif own is None:
+            decisions.append((folder, "run", "new delivery"))
+        elif own[0] != fp:
+            decisions.append((folder, "run", "files changed since last run"))
+        else:                                        # same files, last run incomplete or failed
+            retry_at = datetime.fromisoformat(own[2]).timestamp() + retry_seconds
+            if now >= retry_at:
+                decisions.append((folder, "run", f"retry, last run was {own[1]}"))
+            else:
+                at = datetime.fromtimestamp(retry_at, timezone.utc).isoformat()
+                decisions.append((folder, "wait", f"last run was {own[1]}, next retry at {_short_time(at)}"))
+    return decisions
+
+
+def due(db_path, data_dir, settle_seconds=10, retry_seconds=3600, now=None):
+    """Only the folders to process now: [(folder, reason)]."""
+    return [(folder, reason) for folder, action, reason
+            in plan(db_path, data_dir, settle_seconds, retry_seconds, now) if action == "run"]
