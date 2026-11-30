@@ -15,6 +15,19 @@ def test_keywords_catch_german_and_english_symptoms():
     assert keyword_hits("haven't been to the toilet properly in 3 days lol")
 
 
+def test_keywords_cover_phrasings_found_in_bonus_a():
+    # The LLM caught these, the first keyword list did not (found by evaluate.py).
+    for text in ["Weird metallic taste for hours after Gastrelle",
+                 "Stundenlang komischer Metallgeschmack nach Gastrelle",
+                 "mein Mund ist jetzt jeden Morgen wie eine Wüste",
+                 "meine Tochter hat so kleine rote Pünktchen um den Mund bekommen",
+                 "Felt a bit sick afterwards but probably the pizza",
+                 "dermolyx burned like crazy on my skin",
+                 "die Haut wo ich sie 6 Wochen benutzt habe sieht jetzt dünner aus"]:
+        assert keyword_hits(text), text
+    assert keyword_hits("Guter Geschmack, wirkt schnell") == []
+
+
 def test_keywords_ignore_negations_and_returning_symptom():
     assert keyword_hits("Null Nebenwirkungen, morgens auch nicht müde") == []
     assert keyword_hits("no side effects at all") == []

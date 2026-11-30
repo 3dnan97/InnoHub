@@ -119,7 +119,7 @@ Comment: schlafe besser 👍 meine Oma hat es auch genommen und war am nächsten
 {"topic": "side_effect", "sentiment": "positive", "side_effect_flag": true, "reason": "Grandmother was totally confused the next day after taking it."}
 
 Comment: Guter Geschmack, wirkt schnell. Mir war danach etwas übel, war aber wohl die Pizza
-{"topic": "side_effect", "sentiment": "positive", "side_effect_flag": true, "reason": "Felt a bit nauseous afterwards; writer blames pizza but it could be the product."}
+{"topic": "side_effect", "sentiment": "negative", "side_effect_flag": true, "reason": "Felt a bit nauseous afterwards; writer blames pizza but it could be the product."}
 
 Comment: helps! Tingles a lot for the first 10 minutes but then fine
 {"topic": "side_effect", "sentiment": "positive", "side_effect_flag": true, "reason": "Mild tingling for the first 10 minutes after application."}

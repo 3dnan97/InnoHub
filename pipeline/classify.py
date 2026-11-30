@@ -60,6 +60,9 @@ SYMPTOM_PATTERNS = [
     r"benommen", r"verwirrt", r"nebel", r"kater\b", r"wie erschlagen", r"allergi",
     r"dünne(re)? haut", r"haut .{0,20}dünn", r"nieren?werte", r"leberwerte", r"\bklo\b",
     r"pinkel", r"wasserlassen",
+    # Added after Bonus A: phrasings the LLM caught but the keywords missed (see README).
+    r"(komisch|seltsam|merkwürdig)\w* (nach)?geschmack", r"metall", r"wüste", r"pünktchen",
+    r"rote .{0,15}(flecken|punkte|pünktchen)", r"dünner", r"haut .{0,60}dünn",
     # English
     r"nause", r"queasy", r"dizz", r"vomit", r"threw up", r"throw up", r"headache", r"migraine",
     r"\brash", r"hives", r"redness", r"red (spots|patches|skin)", r"swell", r"swollen", r"blister",
@@ -67,6 +70,8 @@ SYMPTOM_PATTERNS = [
     r"heart (was )?racing", r"palpitation", r"constipat", r"diarrh", r"stomach (ache|pain|cramp)",
     r"cramp", r"bloat", r"groggy", r"foggy", r"\bfog\b", r"hangover", r"confus", r"allerg",
     r"thin(ner)? skin", r"kidney", r"\bliver", r"\btoilet", r"\bpee", r"urinat",
+    r"metallic", r"weird taste", r"strange taste", r"desert", r"\bsick\b", r"burn.{0,30}skin",
+    r"skin .{0,40}thin",
     # Generic mention of a side effect
     r"nebenwirkung", r"side[- ]?effect", r"reaction", r"reaktion",
 ]

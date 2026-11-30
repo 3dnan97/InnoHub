@@ -5,7 +5,7 @@ This log records which AI tools I used and where I had to correct them.
 ## Tools Used
 
 - GitHub Copilot Chat (the chat UI displayed the model as GPT-6 Luna): used for planning, setup, implementation guidance, and troubleshooting.
-- Claude Code (Anthropic, in VS Code): used from task 4 on to review and fix the classifier, rewrite the prompt for batch requests, build the report page, and to draft the README. I reviewed, ran and tested every change.
+- Claude Code (Anthropic, in VS Code): used from task 4 on to review and fix the classifier, rewrite the prompt for batch requests, build the report page, write the evaluation script for Bonus A, and to draft the README. I reviewed, ran and tested every change.
 - Google Gemini API (`gemini-3.5-flash-lite`): first a manual connectivity smoke test (`test_gemini.py`), then the classifier in the pipeline, using `prompts/classify.md`. It classified all 3,464 comments of delivery_1 and delivery_2.
 
 ## Corrections
@@ -34,3 +34,9 @@ This log records which AI tools I used and where I had to correct them.
     - Rewrote the output section of the prompt for batches, and let Gemini enforce a fixed JSON schema (`response_json_schema`). Valid answers in a batch are kept even if others in the same batch fail.
 	
     **How I noticed:** I saw a lot of `llm_failed` rows after the first runs. The log showed the status code and message (`429 RESOURCE_EXHAUSTED`, "You exceeded your current quota"), and in Google AI Studio I checked my limits: 15 requests per minute and 500 per day. After batching, one run still had 323 of 500 comments `llm_failed`. Grouping the stored `raw_response` by error showed 233 quota errors (429), 80 "batch response must contain a results array" and 10 invalid JSON.
+
+5. **What was wrong:** The keyword safety net for side effects (written with Claude) only listed symptom words. It missed real side effects that people describe without one: "weird metallic taste", "my mouth is like a desert", "rote Pünktchen um den Mund", "die Haut sieht dünner aus".
+	
+    **Correction:** Added those phrasings to the keyword list, with tests, and checked that they create no new false alarms.
+	
+    **How I noticed:** For Bonus A, `evaluate.py` also compares the LLM with the keyword net on every comment. With the first list, 27 comments the LLM had flagged matched no keyword, so they would have been missed if the LLM call had failed. After the fix it is 0.

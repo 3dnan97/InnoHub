@@ -57,7 +57,7 @@ GEMINI_API_KEY=your_key_here
 Never commit `.env` or share its API key. `.env.example` lists every setting with an explanation.
 
 The delivery CSVs from the case study are not in the repository. Copy them into `data/`, so the folders
-are `data/delivery_1/` and `data/delivery_2/`.
+are `data/delivery_1/` and `data/delivery_2/`. For Bonus A, copy `labelled_sample.csv` to `data/labelled_sample.csv`.
 
 ## How to run
 
@@ -66,6 +66,8 @@ python main.py data/delivery_1        # process one delivery (works for any futu
 python main.py data/delivery_2
 python -m report.app                  # report at http://127.0.0.1:5000
 python -m pytest                      # tests (no API calls)
+python evaluate.py                    # Bonus A: compare stored LLM labels with data/labelled_sample.csv
+python evaluate.py --live             # Bonus A: test the current prompt on the 20 samples (2 API requests)
 ```
 
 - The database is `campaigns.db`. Use `--db other.db` for another file (and `REPORT_DB=other.db` for the report).
@@ -217,7 +219,7 @@ So the flag does not depend on the LLM alone:
 3. **Consistency:** if the LLM says topic `side_effect` *or* sets the flag, both are set. A conflict
    always resolves towards flagging.
 4. **Keyword safety net:** German and English symptom words (Übelkeit, Schwindel, Ausschlag, nausea,
-   dizzy, rash...) force the flag on even if the LLM said no (`decided_by = keyword_override`).
+   dizzy, rash, metallic taste...) force the flag on even if the LLM said no (`decided_by = keyword_override`).
 5. **Failures:** missing or invalid answers are retried once. If they still fail, the comment is flagged
    for review (`decided_by = llm_failed`) and retried on the next run. Nothing disappears silently.
 
@@ -284,7 +286,52 @@ comments   inserted     0 | updated    0 | unchanged   503 | stale   0 | rejecte
 classification {'classified': 0, 'keyword_override': 0, 'failed': 0, 'no_text': 0, 'unchanged': 3464, 'deferred': 0, 'api_requests': 0}
 ```
 
+## Bonus A: checking the AI
+
+`python evaluate.py` compares the stored labels with the team's 20 labelled comments
+(`data/labelled_sample.csv`). It reads the database, so it makes no API calls.
+
+| Field | Agreement |
+|---|---|
+| topic | 20/20 |
+| side_effect_flag | 20/20 (3 of 3 side effects found, 0 missed, 0 false alarms) |
+| sentiment | 19/20 |
+
+**Where it went wrong, and why:** `CM001873` "Hmm great taste, works fast. Felt a bit sick afterwards
+but probably the pizza" was labelled negative by the team and positive by the LLM. The cause is my
+prompt: it contained a nearly identical example labelled `positive`, and the model followed it.
+
+**The fix:** I changed that example to `negative` and tested the new prompt with `python evaluate.py --live`,
+which classifies only the 20 sample comments (2 requests) and writes nothing to the database. Two runs
+both gave **20/20 on all three fields**.
+
+The stored results (database, `output/classified_comments.csv`, the numbers in this README) were
+produced with the previous prompt, so they still contain this error. The pipeline stores a hash of the
+prompt, so the next run re-classifies every comment with the fixed prompt automatically (~350 requests,
+so on the free tier plan for most of a day's quota).
+
+One caveat: the prompt has five more examples of a praising comment that mentions a side effect, all
+labelled `positive`. The team's label suggests they count such comments as negative, but one labelled
+example is not enough to change all of them. I would ask the team which rule they use.
+
+**What the 20 comments can't show:** 20 comments with only 3 side effects is a sanity check, not proof.
+The sample has none of the hard cases (kidney values, a confused grandmother), and my prompt examples
+were written from the same kind of comments as the data, which probably makes agreement look better
+than it would on real comments.
+
+**A better check on the whole dataset:** `evaluate.py` also compares the LLM with the keyword safety
+net on every analysed comment. This found two things:
+- All 10 keyword overrides are false alarms ("was worried about feeling groggy, but nothing like that").
+  The LLM understood the negation; the keywords did not. That is acceptable under the side-effect rule.
+- With the first keyword list, 27 comments the LLM flagged matched no keyword ("weird metallic taste",
+  "my mouth is like a desert", "rote Pünktchen um den Mund", "die Haut sieht dünner aus"). If the LLM
+  had failed on those, the safety net would have missed them. I added these phrasings to the keyword
+  list (with tests). Now every LLM-flagged comment also has a keyword match, with no new false alarms.
+
 ## What I would do next with more time
+
+- **Re-classify all comments with the fixed prompt** (see Bonus A) and ask the team how they label the
+  sentiment of praise that mentions a side effect.
 
 - **Fix the keyword negation false alarms.** All 10 keyword overrides are comments like "was worried
   about feeling groggy, but nothing like that". The LLM got them right; the keywords don't understand negation.
@@ -310,6 +357,7 @@ pipeline/classify.py    LLM classification and side-effect safeguards
 pipeline/export.py      output/classified_comments.csv
 prompts/classify.md     the prompt
 report/                 Flask report page
+evaluate.py             Bonus A: LLM labels vs the team's labels, keyword cross-check
 schema.sql, erd.mmd     database schema and diagram
 tests/                  pytest tests (no API calls)
 Cleaning Notes.md       every data problem found, with numbers and reasons
